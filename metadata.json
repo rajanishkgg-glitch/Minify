@@ -1,0 +1,8 @@
+{
+  "name": "Minify",
+  "description": "A high-performance TinyURL replica for creating shortened URLs, custom aliases, QR codes, real-time analytics, and instant redirections using Base62 encoding.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
