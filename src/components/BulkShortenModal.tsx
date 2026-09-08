@@ -68,8 +68,16 @@ export const BulkShortenModal: React.FC<BulkShortenModalProps> = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to process bulk URLs');
 
-      setResults(data.data);
-      onLinksCreated(data.data);
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const normalizedResults = Array.isArray(data.data)
+        ? data.data.map((l: any) => ({
+            ...l,
+            shortUrl: origin ? `${origin}/${l.code}` : l.shortUrl,
+          }))
+        : [];
+
+      setResults(normalizedResults);
+      onLinksCreated(normalizedResults);
     } catch (err: any) {
       setError(err.message || 'Error processing batch.');
     } finally {

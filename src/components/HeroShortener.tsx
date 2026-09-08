@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
-  Link as LinkIcon,
+  Send,
+  Globe,
+  Edit2,
   Copy,
   Check,
   QrCode,
@@ -13,59 +15,70 @@ import {
   Lock,
   Tag,
   Share2,
-  Zap,
-  ArrowRight,
-  ShieldCheck,
   BarChart2,
   Trash2,
   Clipboard,
   RefreshCw,
-  Globe,
+  AlertCircle,
+  Download,
+  CheckCircle2,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import QRCode from 'qrcode';
-import { ShortLink, ShortenRequest } from '../types';
+import { ShortLink, ShortenRequest, User } from '../types';
 
 interface HeroShortenerProps {
   onLinkCreated: (newLink: ShortLink) => void;
   onOpenAnalytics: (link: ShortLink) => void;
   onOpenQr: (link: ShortLink) => void;
+  currentUser?: User | null;
+  onOpenGoogleAuth?: () => void;
+  onOpenPricing?: () => void;
+  recentLinks?: ShortLink[];
 }
 
 export const HeroShortener: React.FC<HeroShortenerProps> = ({
   onLinkCreated,
   onOpenAnalytics,
   onOpenQr,
+  currentUser,
+  onOpenGoogleAuth,
+  onOpenPricing,
+  recentLinks = [],
 }) => {
+  const [cardTab, setCardTab] = useState<'shorten' | 'qrcode'>('shorten');
   const [url, setUrl] = useState('');
+  const [domain, setDomain] = useState('tinyurl.com');
   const [customAlias, setCustomAlias] = useState('');
-  const [domain, setDomain] = useState('minify.link');
   const [title, setTitle] = useState('');
   const [expiresAt, setExpiresAt] = useState('');
   const [password, setPassword] = useState('');
   const [tagsInput, setTagsInput] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [activeTab, setActiveTab] = useState<'options' | 'utm'>('options');
+  const [advancedTab, setAdvancedTab] = useState<'options' | 'utm'>('options');
 
-  // UTM parameters state
+  // UTM parameters
   const [utmSource, setUtmSource] = useState('');
   const [utmMedium, setUtmMedium] = useState('');
   const [utmCampaign, setUtmCampaign] = useState('');
   const [utmTerm, setUtmTerm] = useState('');
   const [utmContent, setUtmContent] = useState('');
 
+  // Standalone QR tab state
+  const [qrInputUrl, setQrInputUrl] = useState('');
+  const [standaloneQrUrl, setStandaloneQrUrl] = useState<string | null>(null);
+
   // Status & created link
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdLink, setCreatedLink] = useState<ShortLink | null>(null);
   const [copied, setCopied] = useState(false);
+  const [recentCopiedId, setRecentCopiedId] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
 
-  // Quick expiration presets
   const handleSetPresetExpiry = (days: number) => {
     const d = new Date();
     d.setDate(d.getDate() + days);
-    // Format to datetime-local input YYYY-MM-DDTHH:mm
     const iso = d.toISOString().slice(0, 16);
     setExpiresAt(iso);
   };
@@ -78,7 +91,21 @@ export const HeroShortener: React.FC<HeroShortenerProps> = ({
         setError(null);
       }
     } catch {
-      // Ignore if clipboard permission denied
+      // Ignore if permission denied
+    }
+  };
+
+  const handleGenerateStandaloneQr = async (targetUrl: string) => {
+    if (!targetUrl.trim()) return;
+    try {
+      const qr = await QRCode.toDataURL(targetUrl.trim(), {
+        width: 320,
+        margin: 2,
+        color: { dark: '#002033', light: '#ffffff' },
+      });
+      setStandaloneQrUrl(qr);
+    } catch (e) {
+      console.error(e);
     }
   };
 
@@ -86,6 +113,11 @@ export const HeroShortener: React.FC<HeroShortenerProps> = ({
     e.preventDefault();
     if (!url.trim()) {
       setError('Please enter a destination URL to shorten.');
+      return;
+    }
+
+    if (customAlias.trim() && customAlias.trim().length < 5) {
+      setError('Custom alias must be at least 5 characters long.');
       return;
     }
 
@@ -132,30 +164,34 @@ export const HeroShortener: React.FC<HeroShortenerProps> = ({
         throw new Error(data.error || 'Failed to shorten URL');
       }
 
-      setCreatedLink(data.data);
-      onLinkCreated(data.data);
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const resolvedShortUrl = origin ? `${origin}/${data.data.code}` : data.data.shortUrl;
+      const normalizedLink = {
+        ...data.data,
+        shortUrl: resolvedShortUrl,
+      };
 
-      // Trigger QR code generation
-      const qrCodeUrl = await QRCode.toDataURL(data.data.shortUrl, {
+      setCreatedLink(normalizedLink);
+      onLinkCreated(normalizedLink);
+
+      // Generate QR
+      const qrCodeUrl = await QRCode.toDataURL(resolvedShortUrl, {
         width: 300,
         margin: 2,
-        color: {
-          dark: '#0f172a',
-          light: '#ffffff',
-        },
+        color: { dark: '#002033', light: '#ffffff' },
       });
       setQrDataUrl(qrCodeUrl);
 
-      // Trigger celebratory confetti
+      // Confetti
       try {
         confetti({
-          particleCount: 50,
-          spread: 60,
+          particleCount: 60,
+          spread: 70,
           origin: { y: 0.6 },
-          colors: ['#2563eb', '#14b8a6', '#38bdf8', '#6366f1'],
+          colors: ['#00828a', '#198754', '#002033', '#38bdf8'],
         });
       } catch {
-        // Safe if confetti fails
+        // Ignore
       }
     } catch (err: any) {
       setError(err.message || 'An error occurred while shortening.');
@@ -167,628 +203,557 @@ export const HeroShortener: React.FC<HeroShortenerProps> = ({
   const handleCopy = (text: string) => {
     navigator.clipboard.writeText(text);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setTimeout(() => setCopied(false), 2500);
   };
 
-  const handleReset = () => {
-    setUrl('');
-    setCustomAlias('');
-    setTitle('');
-    setExpiresAt('');
-    setPassword('');
-    setTagsInput('');
-    setUtmSource('');
-    setUtmMedium('');
-    setUtmCampaign('');
-    setUtmTerm('');
-    setUtmContent('');
-    setCreatedLink(null);
-    setQrDataUrl(null);
-    setError(null);
+  const handleCopyRecent = (text: string, id: string) => {
+    navigator.clipboard.writeText(text);
+    setRecentCopiedId(id);
+    setTimeout(() => setRecentCopiedId(null), 2000);
   };
 
   return (
-    <div className="relative pt-6 pb-12 sm:pt-10 sm:pb-16 overflow-hidden">
-      {/* Background glowing gradients */}
-      <div className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 w-[700px] h-[350px] bg-gradient-to-r from-blue-600/20 via-teal-500/15 to-indigo-600/20 blur-3xl opacity-60 rounded-full" />
+    <section className="relative w-full bg-[#002033] text-white pt-10 pb-16 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-7xl">
+        {/* Top 2-column Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+          {/* Left Column: Hero Text & Call to Actions */}
+          <div className="lg:col-span-6 space-y-6 pt-2">
+            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-white leading-tight tracking-tight">
+              URL Shortener, Branded<br className="hidden sm:inline" /> Short Links & Analytics
+            </h1>
 
-      <div className="relative mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
-        {/* Hero Copy */}
-        <div className="text-center space-y-4 mb-8">
-          <div className="inline-flex items-center gap-2 rounded-full border border-blue-500/30 bg-blue-500/10 px-3.5 py-1 text-xs font-medium text-blue-300 backdrop-blur-sm">
-            <Zap className="h-3.5 w-3.5 text-teal-400" />
-            <span>High-Speed URL Shortener & Base62 Link Management</span>
+            {/* Action Buttons */}
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={onOpenPricing}
+                className="rounded-md bg-white hover:bg-slate-100 text-slate-900 font-bold px-6 py-2.5 text-sm shadow-sm transition-colors"
+                id="hero-view-plans-btn"
+              >
+                View Plans
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenGoogleAuth}
+                className="rounded-md bg-[#00828a] hover:bg-[#00929b] text-white font-bold px-6 py-2.5 text-sm shadow-sm transition-colors"
+                id="hero-create-account-btn"
+              >
+                Create Free Account
+              </button>
+            </div>
           </div>
 
-          <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white">
-            Shorten, customize, and{' '}
-            <span className="bg-gradient-to-r from-blue-400 via-teal-300 to-sky-400 bg-clip-text text-transparent">
-              track your links
-            </span>
-          </h1>
-
-          <p className="mx-auto max-w-2xl text-sm sm:text-base text-slate-300">
-            A high-performance TinyURL replica. Create memorable short URLs, dynamic QR
-            codes, and deep analytics powered by sub-millisecond in-memory caching.
-          </p>
-        </div>
-
-        {/* Shortener Container Card */}
-        <div className="rounded-2xl border border-slate-700/80 bg-slate-900/90 p-5 sm:p-8 shadow-2xl shadow-slate-950/80 backdrop-blur-xl transition-all">
-          {!createdLink ? (
-            <form onSubmit={handleSubmit} className="space-y-5" id="shorten-form">
-              {/* Primary URL Input Box */}
-              <div>
-                <label
-                  htmlFor="url-input"
-                  className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2"
-                >
-                  Enter Your Long Web Link
-                </label>
-                <div className="relative flex items-center">
-                  <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-slate-400">
-                    <LinkIcon className="h-5 w-5 text-blue-400" />
-                  </div>
-                  <input
-                    type="url"
-                    id="url-input"
-                    value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                    placeholder="https://example.com/very-long-url-with-parameters?query=123"
-                    required
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950/80 py-3.5 pl-12 pr-28 text-sm text-white placeholder-slate-500 shadow-inner focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 font-mono"
-                  />
-                  <div className="absolute right-2.5 flex items-center gap-1.5">
-                    {url && (
-                      <button
-                        type="button"
-                        onClick={() => setUrl('')}
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-                        title="Clear input"
-                        id="clear-url-btn"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handlePaste}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 hover:text-white"
-                      id="paste-url-btn"
-                    >
-                      <Clipboard className="h-3.5 w-3.5" />
-                      Paste
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Toggle Advanced Customization */}
-              <div className="pt-1">
+          {/* Right Column: Iconic TinyURL Card with Tab Header */}
+          <div className="lg:col-span-6">
+            <div className="w-full max-w-lg mx-auto lg:ml-auto">
+              {/* Header Tabs */}
+              <div className="flex items-end">
                 <button
                   type="button"
-                  onClick={() => setShowAdvanced(!showAdvanced)}
-                  className="flex items-center gap-2 text-xs font-semibold text-teal-400 hover:text-teal-300 transition-colors focus:outline-none"
-                  id="toggle-advanced-btn"
+                  onClick={() => setCardTab('shorten')}
+                  className={`flex items-center gap-2 px-6 py-3 text-sm font-bold rounded-t-lg transition-all ${
+                    cardTab === 'shorten'
+                      ? 'bg-white text-[#002033] shadow-sm z-10'
+                      : 'bg-[#007a87] text-white hover:bg-[#006f7b]'
+                  }`}
+                  id="tab-shorten-link"
                 >
-                  <SlidersHorizontal className="h-3.5 w-3.5" />
-                  <span>
-                    {showAdvanced ? 'Hide Customization & Alias' : 'Customize Link, Domain & Alias'}
-                  </span>
-                  {showAdvanced ? (
-                    <ChevronUp className="h-3.5 w-3.5" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  )}
+                  <Send className="h-4 w-4 rotate-45" />
+                  <span>Shorten a Link</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCardTab('qrcode')}
+                  className={`flex items-center gap-2 px-6 py-3 text-sm font-bold rounded-t-lg transition-all ${
+                    cardTab === 'qrcode'
+                      ? 'bg-white text-[#002033] shadow-sm z-10'
+                      : 'bg-[#007a87] text-white hover:bg-[#006f7b]'
+                  }`}
+                  id="tab-generate-qr"
+                >
+                  <QrCode className="h-4 w-4" />
+                  <span>Generate QR Code</span>
                 </button>
               </div>
 
-              {/* Advanced Options Accordion */}
-              {showAdvanced && (
-                <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4 sm:p-5 space-y-4 animate-in fade-in duration-200">
-                  {/* Tabs */}
-                  <div className="flex border-b border-slate-800 pb-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('options')}
-                      className={`text-xs font-semibold pb-1 border-b-2 transition-all ${
-                        activeTab === 'options'
-                          ? 'border-teal-400 text-teal-300'
-                          : 'border-transparent text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      Domain & Alias
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('utm')}
-                      className={`text-xs font-semibold pb-1 border-b-2 transition-all ${
-                        activeTab === 'utm'
-                          ? 'border-teal-400 text-teal-300'
-                          : 'border-transparent text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      UTM Tracking Parameters
-                    </button>
-                  </div>
-
-                  {activeTab === 'options' ? (
-                    <div className="space-y-4">
-                      {/* Domain & Custom Alias */}
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                        <div className="sm:col-span-4">
-                          <label
-                            htmlFor="domain-select"
-                            className="block text-[11px] font-semibold uppercase text-slate-400 mb-1"
-                          >
-                            Domain
-                          </label>
-                          <div className="relative">
-                            <select
-                              id="domain-select"
-                              value={domain}
-                              onChange={(e) => setDomain(e.target.value)}
-                              className="w-full rounded-lg border border-slate-700 bg-slate-900 py-2 pl-3 pr-8 text-xs text-white focus:border-blue-500 focus:outline-none"
+              {/* Main Card Body */}
+              <div className="bg-white text-slate-900 p-6 sm:p-7 rounded-b-xl rounded-tr-xl shadow-2xl space-y-5">
+                {cardTab === 'shorten' ? (
+                  !createdLink ? (
+                    <form onSubmit={handleSubmit} className="space-y-4" id="shorten-form">
+                      {/* Long URL Input */}
+                      <div>
+                        <label
+                          htmlFor="url-input"
+                          className="flex items-center gap-1.5 text-xs font-bold text-slate-800 mb-1.5"
+                        >
+                          <Send className="h-3.5 w-3.5 text-slate-600 rotate-45" />
+                          <span>Long URL</span>
+                          <span className="text-red-500">*</span>
+                        </label>
+                        <div className="relative flex items-center">
+                          <input
+                            type="url"
+                            id="url-input"
+                            value={url}
+                            onChange={(e) => {
+                              setUrl(e.target.value);
+                              setError(null);
+                            }}
+                            placeholder="Paste long URL here"
+                            required
+                            className="w-full rounded-md border border-slate-300 bg-white py-2.5 px-3 pr-20 text-sm text-slate-900 placeholder-slate-400 focus:border-[#00828a] focus:outline-none focus:ring-1 focus:ring-[#00828a]"
+                          />
+                          <div className="absolute right-2 flex items-center gap-1">
+                            {url && (
+                              <button
+                                type="button"
+                                onClick={() => setUrl('')}
+                                className="p-1 text-slate-400 hover:text-slate-700"
+                                title="Clear"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={handlePaste}
+                              className="rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100"
+                              title="Paste from clipboard"
                             >
-                              <option value="minify.link">minify.link</option>
-                              <option value="tinyurl.com">tinyurl.com</option>
-                              <option value="mini.fy">mini.fy</option>
-                              <option value="m.link">m.link</option>
-                            </select>
+                              Paste
+                            </button>
                           </div>
                         </div>
+                      </div>
 
-                        <div className="sm:col-span-8">
+                      {/* Domain and Alias Row */}
+                      <div className="grid grid-cols-12 gap-2.5 items-start">
+                        {/* Domain Dropdown */}
+                        <div className="col-span-5">
+                          <label
+                            htmlFor="domain-select"
+                            className="flex items-center gap-1 text-xs font-bold text-slate-800 mb-1.5"
+                          >
+                            <Globe className="h-3.5 w-3.5 text-slate-600" />
+                            <span>Domain</span>
+                          </label>
+                          <select
+                            id="domain-select"
+                            value={domain}
+                            onChange={(e) => setDomain(e.target.value)}
+                            className="w-full rounded-md border border-slate-300 bg-white py-2 px-2.5 text-xs text-slate-800 focus:border-[#00828a] focus:outline-none focus:ring-1 focus:ring-[#00828a]"
+                          >
+                            <option value="tinyurl.com">tinyurl.com</option>
+                            <option value="minify.link">minify.link</option>
+                            <option value="mini.fy">mini.fy</option>
+                            <option value="m.link">m.link</option>
+                          </select>
+                        </div>
+
+                        {/* Slash separator */}
+                        <div className="col-span-1 flex justify-center items-center pt-7 text-slate-400 font-bold text-lg">
+                          /
+                        </div>
+
+                        {/* Alias input */}
+                        <div className="col-span-6">
                           <label
                             htmlFor="alias-input"
-                            className="block text-[11px] font-semibold uppercase text-slate-400 mb-1"
+                            className="flex items-center gap-1 text-xs font-bold text-slate-800 mb-1.5"
                           >
-                            Custom Alias (Optional)
+                            <Edit2 className="h-3.5 w-3.5 text-slate-600" />
+                            <span>Alias (optional)</span>
                           </label>
-                          <div className="flex rounded-lg border border-slate-700 bg-slate-900 overflow-hidden focus-within:border-blue-500">
-                            <span className="inline-flex items-center px-3 text-xs text-slate-500 bg-slate-950/60 border-r border-slate-800 font-mono select-none">
-                              {domain}/
-                            </span>
-                            <input
-                              type="text"
-                              id="alias-input"
-                              value={customAlias}
-                              onChange={(e) =>
-                                setCustomAlias(
-                                  e.target.value.replace(/[^a-zA-Z0-9_-]/g, '')
-                                )
-                              }
-                              placeholder="e.g. spring-sale-2026"
-                              className="w-full bg-transparent px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none font-mono"
-                            />
-                          </div>
+                          <input
+                            type="text"
+                            id="alias-input"
+                            value={customAlias}
+                            onChange={(e) =>
+                              setCustomAlias(e.target.value.replace(/[^a-zA-Z0-9_-]/g, ''))
+                            }
+                            placeholder="Add alias here"
+                            className="w-full rounded-md border border-slate-300 bg-white py-2 px-2.5 text-xs text-slate-800 placeholder-slate-400 focus:border-[#00828a] focus:outline-none focus:ring-1 focus:ring-[#00828a]"
+                          />
                           <p className="text-[10px] text-slate-500 mt-1">
-                            Leave blank for automatic collision-proof Base62 code
+                            Must be at least 5 characters
                           </p>
                         </div>
                       </div>
 
-                      {/* Title & Tags */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label
-                            htmlFor="title-input"
-                            className="block text-[11px] font-semibold uppercase text-slate-400 mb-1"
-                          >
-                            Link Title (For your dashboard)
-                          </label>
-                          <input
-                            type="text"
-                            id="title-input"
-                            value={title}
-                            onChange={(e) => setTitle(e.target.value)}
-                            placeholder="e.g. Product Launch Video"
-                            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white placeholder-slate-600 focus:border-blue-500 focus:outline-none"
-                          />
-                        </div>
+                      {/* Advanced Options Accordion */}
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setShowAdvanced(!showAdvanced)}
+                          className="flex items-center gap-1.5 text-xs font-semibold text-[#00828a] hover:text-[#006b72] focus:outline-none"
+                        >
+                          <SlidersHorizontal className="h-3.5 w-3.5" />
+                          <span>
+                            {showAdvanced
+                              ? 'Hide Advanced Link Controls'
+                              : 'Advanced: Password, Expiration & UTM'}
+                          </span>
+                          {showAdvanced ? (
+                            <ChevronUp className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          )}
+                        </button>
 
-                        <div>
-                          <label
-                            htmlFor="tags-input"
-                            className="block text-[11px] font-semibold uppercase text-slate-400 mb-1"
-                          >
-                            Tags (Comma separated)
-                          </label>
-                          <div className="relative flex items-center">
-                            <Tag className="absolute left-2.5 h-3.5 w-3.5 text-slate-500 pointer-events-none" />
-                            <input
-                              type="text"
-                              id="tags-input"
-                              value={tagsInput}
-                              onChange={(e) => setTagsInput(e.target.value)}
-                              placeholder="Marketing, Social, Q3"
-                              className="w-full rounded-lg border border-slate-700 bg-slate-900 py-2 pl-8 pr-3 text-xs text-white placeholder-slate-600 focus:border-blue-500 focus:outline-none"
-                            />
-                          </div>
-                        </div>
-                      </div>
+                        {showAdvanced && (
+                          <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div>
+                                <label
+                                  htmlFor="password-input"
+                                  className="block text-[11px] font-bold text-slate-700 mb-1"
+                                >
+                                  PIN Passcode Protection
+                                </label>
+                                <div className="relative flex items-center">
+                                  <Lock className="absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
+                                  <input
+                                    type="text"
+                                    id="password-input"
+                                    value={password}
+                                    onChange={(e) => setPassword(e.target.value)}
+                                    placeholder="e.g. 1234"
+                                    className="w-full rounded border border-slate-300 bg-white py-1.5 pl-8 pr-2 text-xs text-slate-800 focus:border-[#00828a] focus:outline-none"
+                                  />
+                                </div>
+                              </div>
 
-                      {/* Expiration & Password Protection */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                        <div>
-                          <div className="flex items-center justify-between mb-1">
-                            <label
-                              htmlFor="expires-input"
-                              className="block text-[11px] font-semibold uppercase text-slate-400"
-                            >
-                              Expiration Date
-                            </label>
-                            <div className="flex gap-1 text-[10px]">
-                              <button
-                                type="button"
-                                onClick={() => handleSetPresetExpiry(1)}
-                                className="text-slate-400 hover:text-teal-300"
+                              <div>
+                                <label
+                                  htmlFor="expires-input"
+                                  className="block text-[11px] font-bold text-slate-700 mb-1"
+                                >
+                                  Expiration Date
+                                </label>
+                                <div className="relative flex items-center">
+                                  <Clock className="absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
+                                  <input
+                                    type="datetime-local"
+                                    id="expires-input"
+                                    value={expiresAt}
+                                    onChange={(e) => setExpiresAt(e.target.value)}
+                                    className="w-full rounded border border-slate-300 bg-white py-1.5 pl-8 pr-2 text-xs text-slate-800 focus:border-[#00828a] focus:outline-none"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+
+                            <div>
+                              <label
+                                htmlFor="title-input"
+                                className="block text-[11px] font-bold text-slate-700 mb-1"
                               >
-                                +24h
-                              </button>
-                              <span className="text-slate-600">|</span>
-                              <button
-                                type="button"
-                                onClick={() => handleSetPresetExpiry(7)}
-                                className="text-slate-400 hover:text-teal-300"
-                              >
-                                +7d
-                              </button>
-                              <span className="text-slate-600">|</span>
-                              <button
-                                type="button"
-                                onClick={() => handleSetPresetExpiry(30)}
-                                className="text-slate-400 hover:text-teal-300"
-                              >
-                                +30d
-                              </button>
+                                Link Title / Note
+                              </label>
+                              <input
+                                type="text"
+                                id="title-input"
+                                value={title}
+                                onChange={(e) => setTitle(e.target.value)}
+                                placeholder="Campaign, project, or personal note"
+                                className="w-full rounded border border-slate-300 bg-white py-1.5 px-2.5 text-xs text-slate-800 focus:border-[#00828a] focus:outline-none"
+                              />
                             </div>
                           </div>
-                          <div className="relative flex items-center">
-                            <Clock className="absolute left-2.5 h-3.5 w-3.5 text-slate-500 pointer-events-none" />
-                            <input
-                              type="datetime-local"
-                              id="expires-input"
-                              value={expiresAt}
-                              onChange={(e) => setExpiresAt(e.target.value)}
-                              className="w-full rounded-lg border border-slate-700 bg-slate-900 py-2 pl-8 pr-3 text-xs text-white focus:border-blue-500 focus:outline-none scheme-dark"
-                            />
-                          </div>
-                        </div>
-
-                        <div>
-                          <label
-                            htmlFor="password-input"
-                            className="block text-[11px] font-semibold uppercase text-slate-400 mb-1"
-                          >
-                            Password / Passcode (Optional)
-                          </label>
-                          <div className="relative flex items-center">
-                            <Lock className="absolute left-2.5 h-3.5 w-3.5 text-slate-500 pointer-events-none" />
-                            <input
-                              type="text"
-                              id="password-input"
-                              value={password}
-                              onChange={(e) => setPassword(e.target.value)}
-                              placeholder="Set a 4-8 digit passcode"
-                              className="w-full rounded-lg border border-slate-700 bg-slate-900 py-2 pl-8 pr-3 text-xs text-white placeholder-slate-600 focus:border-blue-500 focus:outline-none font-mono"
-                            />
-                          </div>
-                        </div>
+                        )}
                       </div>
-                    </div>
-                  ) : (
-                    /* UTM Builder */
-                    <div className="space-y-3">
-                      <p className="text-xs text-slate-400">
-                        Automatically tag campaign analytics parameters onto your destination link.
+
+                      {/* Error Banner */}
+                      {error && (
+                        <div className="rounded-md border border-red-200 bg-red-50 p-2.5 text-xs text-red-700 flex items-center gap-2">
+                          <AlertCircle className="h-4 w-4 shrink-0 text-red-500" />
+                          <span>{error}</span>
+                        </div>
+                      )}
+
+                      {/* Vibrant Green "Shorten Link" Button */}
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full rounded-md bg-[#198754] hover:bg-[#157347] py-3.5 px-6 text-base font-extrabold text-white shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+                        id="shorten-submit-btn"
+                      >
+                        {loading ? (
+                          <>
+                            <RefreshCw className="h-4 w-4 animate-spin" />
+                            <span>Shortening Link...</span>
+                          </>
+                        ) : (
+                          <span>Shorten Link</span>
+                        )}
+                      </button>
+
+                      {/* Disclaimer text */}
+                      <p className="text-[11px] text-slate-500 text-center leading-relaxed">
+                        By clicking Shorten Link, you agree with our{' '}
+                        <span className="text-[#00828a] underline cursor-pointer">
+                          Terms of Service
+                        </span>
+                        ,{' '}
+                        <span className="text-[#00828a] underline cursor-pointer">
+                          Privacy Policy
+                        </span>
+                        , and{' '}
+                        <span className="text-[#00828a] underline cursor-pointer">
+                          Use of Cookies
+                        </span>
+                        .
                       </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div>
-                          <label
-                            htmlFor="utm-source"
-                            className="block text-[10px] font-semibold text-slate-400 mb-1"
-                          >
-                            UTM Source (e.g. twitter, newsletter)
-                          </label>
-                          <input
-                            type="text"
-                            id="utm-source"
-                            value={utmSource}
-                            onChange={(e) => setUtmSource(e.target.value)}
-                            placeholder="google, twitter"
-                            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white placeholder-slate-600"
+                    </form>
+                  ) : (
+                    /* Created Link View */
+                    <div className="space-y-5 animate-in fade-in">
+                      <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                        <div className="flex items-center gap-2">
+                          <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                          <h3 className="text-base font-extrabold text-slate-900">
+                            Your Shortened URL is Ready!
+                          </h3>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCreatedLink(null);
+                            setUrl('');
+                            setCustomAlias('');
+                          }}
+                          className="text-xs font-semibold text-[#00828a] hover:underline"
+                        >
+                          Shorten Another
+                        </button>
+                      </div>
+
+                      {/* Short Link Display Field */}
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 flex items-center justify-between gap-3">
+                        <div className="truncate font-mono font-bold text-sm text-[#002033]">
+                          {createdLink.shortUrl}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(createdLink.shortUrl)}
+                          className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-bold transition-all ${
+                            copied
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-[#198754] hover:bg-[#157347] text-white shadow-sm'
+                          }`}
+                        >
+                          {copied ? (
+                            <>
+                              <Check className="h-3.5 w-3.5" />
+                              <span>Copied!</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" />
+                              <span>Copy Link</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      {/* Original URL Preview */}
+                      <div className="text-xs text-slate-600 truncate">
+                        <strong className="text-slate-800">Redirects to:</strong>{' '}
+                        {createdLink.originalUrl}
+                      </div>
+
+                      {/* Action buttons: Test Redirect, QR, Analytics */}
+                      <div className="grid grid-cols-3 gap-2 pt-1">
+                        <a
+                          href={createdLink.shortUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 py-2 px-2 text-center text-xs font-bold text-slate-800 flex items-center justify-center gap-1 transition-colors"
+                        >
+                          <span>Test URL</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+
+                        <button
+                          type="button"
+                          onClick={() => onOpenQr(createdLink)}
+                          className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 py-2 px-2 text-center text-xs font-bold text-slate-800 flex items-center justify-center gap-1 transition-colors"
+                        >
+                          <QrCode className="h-3.5 w-3.5" />
+                          <span>QR Code</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => onOpenAnalytics(createdLink)}
+                          className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 py-2 px-2 text-center text-xs font-bold text-slate-800 flex items-center justify-center gap-1 transition-colors"
+                        >
+                          <BarChart2 className="h-3.5 w-3.5" />
+                          <span>Analytics</span>
+                        </button>
+                      </div>
+
+                      {/* Inline QR Preview if generated */}
+                      {qrDataUrl && (
+                        <div className="flex items-center justify-center pt-2">
+                          <img
+                            src={qrDataUrl}
+                            alt="QR Code"
+                            className="h-28 w-28 rounded border border-slate-200 p-1"
                           />
                         </div>
-                        <div>
-                          <label
-                            htmlFor="utm-medium"
-                            className="block text-[10px] font-semibold text-slate-400 mb-1"
-                          >
-                            UTM Medium (e.g. cpc, email, banner)
-                          </label>
-                          <input
-                            type="text"
-                            id="utm-medium"
-                            value={utmMedium}
-                            onChange={(e) => setUtmMedium(e.target.value)}
-                            placeholder="cpc, social"
-                            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white placeholder-slate-600"
-                          />
-                        </div>
-                        <div>
-                          <label
-                            htmlFor="utm-campaign"
-                            className="block text-[10px] font-semibold text-slate-400 mb-1"
-                          >
-                            UTM Campaign (e.g. summer_promo)
-                          </label>
-                          <input
-                            type="text"
-                            id="utm-campaign"
-                            value={utmCampaign}
-                            onChange={(e) => setUtmCampaign(e.target.value)}
-                            placeholder="summer_sale"
-                            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white placeholder-slate-600"
-                          />
-                        </div>
+                      )}
+                    </div>
+                  )
+                ) : (
+                  /* Standalone QR Code Generator Tab */
+                  <div className="space-y-4">
+                    <div>
+                      <label
+                        htmlFor="qr-url-input"
+                        className="flex items-center gap-1.5 text-xs font-bold text-slate-800 mb-1.5"
+                      >
+                        <QrCode className="h-3.5 w-3.5 text-slate-600" />
+                        <span>Target URL for QR Code</span>
+                        <span className="text-red-500">*</span>
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="url"
+                          id="qr-url-input"
+                          value={qrInputUrl}
+                          onChange={(e) => setQrInputUrl(e.target.value)}
+                          placeholder="https://example.com"
+                          className="w-full rounded-md border border-slate-300 bg-white py-2.5 px-3 text-sm text-slate-900 focus:border-[#00828a] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleGenerateStandaloneQr(qrInputUrl)}
+                          className="shrink-0 rounded-md bg-[#00828a] hover:bg-[#006f7b] text-white font-bold px-4 text-xs"
+                        >
+                          Generate
+                        </button>
                       </div>
                     </div>
-                  )}
-                </div>
-              )}
 
-              {/* Error Notice */}
-              {error && (
-                <div
-                  className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-300 animate-in fade-in"
-                  id="shorten-error"
-                >
-                  <p className="font-medium">{error}</p>
-                </div>
-              )}
-
-              {/* Submit Button */}
-              <div className="pt-2">
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="relative w-full overflow-hidden rounded-xl bg-gradient-to-r from-blue-600 via-teal-500 to-blue-600 py-3.5 px-6 text-sm font-bold text-white shadow-xl shadow-blue-600/30 hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:opacity-50 transition-all flex items-center justify-center gap-2 group"
-                  id="shorten-submit-btn"
-                >
-                  {loading ? (
-                    <>
-                      <RefreshCw className="h-4 w-4 animate-spin" />
-                      <span>Generating Base62 Short URL...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-4 w-4 text-teal-200 group-hover:rotate-12 transition-transform" />
-                      <span>Minify URL Now</span>
-                      <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
-                    </>
-                  )}
-                </button>
+                    {standaloneQrUrl ? (
+                      <div className="flex flex-col items-center justify-center space-y-3 pt-2">
+                        <img
+                          src={standaloneQrUrl}
+                          alt="Generated QR Code"
+                          className="h-36 w-36 rounded-lg border border-slate-200 p-2 shadow-sm"
+                        />
+                        <a
+                          href={standaloneQrUrl}
+                          download="url-shortener-qrcode.png"
+                          className="rounded-md bg-[#198754] hover:bg-[#157347] text-white font-bold text-xs px-4 py-2 flex items-center gap-1.5 shadow-sm"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          <span>Download QR Code</span>
+                        </a>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500 text-center py-4">
+                        Enter any web address above to generate a high-resolution, scannable QR
+                        code.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
-            </form>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Hero Section: Your Recent Links */}
+        <div className="mt-14 pt-8 border-t border-slate-800">
+          <h3 className="text-base sm:text-lg font-bold text-white mb-3 tracking-tight">
+            Your Recent Links:
+          </h3>
+
+          {recentLinks.length === 0 ? (
+            /* Authentic TinyURL empty state alert bar */
+            <div className="rounded-lg bg-white text-slate-800 p-3.5 sm:p-4 flex items-center gap-3 shadow-md">
+              <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white text-xs font-black">
+                !
+              </div>
+              <span className="text-sm font-semibold text-slate-800">
+                No links yet in your history
+              </span>
+            </div>
           ) : (
-            /* Result Card */
-            <div className="space-y-6 animate-in fade-in zoom-in-95 duration-300" id="result-card">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-                <div className="flex items-center gap-2">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400">
-                    <Check className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <h2 className="text-base font-bold text-white">
-                      Your Shortened URL is Ready!
-                    </h2>
-                    <p className="text-xs text-slate-400">
-                      Generated via Base62 encoding ({createdLink.code})
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  onClick={handleReset}
-                  className="rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 hover:text-white"
-                  id="shorten-another-btn"
+            /* Recent Links Cards */
+            <div className="space-y-2.5">
+              {recentLinks.slice(0, 3).map((link) => (
+                <div
+                  key={link.id}
+                  className="rounded-lg bg-white text-slate-800 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md"
                 >
-                  Shorten Another
-                </button>
-              </div>
-
-              {/* Short Link Output Box */}
-              <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-4 sm:p-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-300">
-                      Minified Short URL
-                    </span>
+                  <div className="truncate max-w-xl space-y-0.5">
                     <div className="flex items-center gap-2">
+                      <span className="font-extrabold text-sm text-[#002033] truncate">
+                        {link.title || link.shortUrl}
+                      </span>
+                      <span className="rounded bg-emerald-100 text-emerald-800 px-2 py-0.5 font-bold text-[10px]">
+                        {link.clicks} clicks
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-xs font-mono text-slate-500 truncate">
                       <a
-                        href={createdLink.shortUrl}
+                        href={link.shortUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-lg sm:text-xl font-mono font-bold text-white hover:text-teal-300 transition-colors underline decoration-blue-500/50 decoration-2 underline-offset-4 break-all"
-                        id="short-url-link"
+                        className="font-bold text-[#00828a] hover:underline"
                       >
-                        {createdLink.shortUrl}
+                        {link.shortUrl}
                       </a>
+                      <span>•</span>
+                      <span className="truncate">{link.originalUrl}</span>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 self-end sm:self-center">
                     <button
-                      onClick={() => handleCopy(createdLink.shortUrl)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2.5 text-xs font-bold transition-all shadow-md ${
-                        copied
+                      type="button"
+                      onClick={() => handleCopyRecent(link.shortUrl, link.id)}
+                      className={`rounded px-3 py-1.5 text-xs font-bold transition-all ${
+                        recentCopiedId === link.id
                           ? 'bg-emerald-600 text-white'
-                          : 'bg-blue-600 text-white hover:bg-blue-500 shadow-blue-600/30'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                       }`}
-                      id="copy-short-url-btn"
+                      title="Copy short link"
                     >
-                      {copied ? (
-                        <>
-                          <Check className="h-4 w-4" /> Copied!
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-4 w-4" /> Copy Link
-                        </>
-                      )}
+                      {recentCopiedId === link.id ? 'Copied!' : 'Copy'}
                     </button>
 
-                    <a
-                      href={createdLink.shortUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 text-xs font-medium text-slate-300 hover:bg-slate-700 hover:text-white"
-                      id="test-redirect-btn"
+                    <button
+                      type="button"
+                      onClick={() => onOpenQr(link)}
+                      className="rounded bg-slate-100 hover:bg-slate-200 p-1.5 text-slate-700"
+                      title="QR Code"
                     >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      Test Redirect
-                    </a>
+                      <QrCode className="h-4 w-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenAnalytics(link)}
+                      className="rounded bg-slate-100 hover:bg-slate-200 p-1.5 text-slate-700"
+                      title="Analytics"
+                    >
+                      <BarChart2 className="h-4 w-4" />
+                    </button>
                   </div>
                 </div>
-
-                {/* Original Destination Link */}
-                <div className="mt-4 pt-3 border-t border-blue-500/20 flex items-center justify-between text-xs text-slate-400">
-                  <div className="flex items-center gap-2 truncate max-w-[80%]">
-                    <span className="text-slate-500">Destination:</span>
-                    <span className="truncate font-mono text-slate-300">
-                      {createdLink.originalUrl}
-                    </span>
-                  </div>
-                  {createdLink.hasPassword && (
-                    <span className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-medium text-amber-300 border border-amber-500/30">
-                      <Lock className="h-3 w-3" /> Password Protected
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Action Toolbar: QR Code, Social Share & Analytics */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {/* QR Code Trigger Card */}
-                <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-                  <div className="flex items-center gap-3">
-                    {qrDataUrl && (
-                      <img
-                        src={qrDataUrl}
-                        alt="QR Code"
-                        className="h-10 w-10 rounded-md bg-white p-0.5"
-                      />
-                    )}
-                    <div>
-                      <p className="text-xs font-semibold text-white">QR Code</p>
-                      <p className="text-[10px] text-slate-400">Scan on mobile</p>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => onOpenQr(createdLink)}
-                    className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-700"
-                    id="open-qr-btn"
-                  >
-                    Customize QR
-                  </button>
-                </div>
-
-                {/* Analytics Quick Link */}
-                <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal-500/20 text-teal-400">
-                      <BarChart2 className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-semibold text-white">Live Analytics</p>
-                      <p className="text-[10px] text-slate-400">0 Clicks (Tracked)</p>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => onOpenAnalytics(createdLink)}
-                    className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-700"
-                    id="open-analytics-btn"
-                  >
-                    View Stats
-                  </button>
-                </div>
-
-                {/* Safety & Preview Mode */}
-                <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-500/20 text-blue-400">
-                      <ShieldCheck className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-semibold text-white">Safe Preview (+)</p>
-                      <p className="text-[10px] text-slate-400">Inspect before redirect</p>
-                    </div>
-                  </div>
-                  <a
-                    href={`/?previewCode=${encodeURIComponent(createdLink.code)}`}
-                    className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-700 text-center"
-                    id="preview-link-btn"
-                  >
-                    Inspect Link
-                  </a>
-                </div>
-              </div>
-
-              {/* Social Share Buttons */}
-              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-                <span className="text-xs text-slate-400 mr-2 flex items-center gap-1">
-                  <Share2 className="h-3.5 w-3.5" /> Share link:
-                </span>
-
-                <a
-                  href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(
-                    `Check out this link: ${createdLink.shortUrl}`
-                  )}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
-                >
-                  X (Twitter)
-                </a>
-
-                <a
-                  href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
-                    createdLink.shortUrl
-                  )}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
-                >
-                  WhatsApp
-                </a>
-
-                <a
-                  href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(
-                    createdLink.shortUrl
-                  )}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
-                >
-                  LinkedIn
-                </a>
-
-                <button
-                  onClick={() => {
-                    const md = `[${createdLink.title}](${createdLink.shortUrl})`;
-                    navigator.clipboard.writeText(md);
-                    alert('Markdown link copied to clipboard!');
-                  }}
-                  className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
-                >
-                  Markdown
-                </button>
-              </div>
+              ))}
             </div>
           )}
         </div>
       </div>
-    </div>
+    </section>
   );
 };

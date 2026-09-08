@@ -14,6 +14,12 @@ import {
   Activity,
   HardDrive,
   Network,
+  Coffee,
+  FileCode,
+  Terminal,
+  Check,
+  Copy,
+  FolderTree,
 } from 'lucide-react';
 import { encodeBase62, decodeBase62 } from '../lib/base62';
 import { SystemStats } from '../types';
@@ -31,7 +37,14 @@ export const ArchitectureModal: React.FC<ArchitectureModalProps> = ({
 }) => {
   const [testNumber, setTestNumber] = useState(14829310);
   const [testString, setTestString] = useState('ZwV8');
-  const [activeArchTab, setActiveArchTab] = useState<'diagram' | 'base62' | 'comparison'>('diagram');
+  const [activeArchTab, setActiveArchTab] = useState<'diagram' | 'base62' | 'comparison' | 'spring'>('diagram');
+  const [copiedSnippet, setCopiedSnippet] = useState<string | null>(null);
+
+  const handleCopy = (text: string, id: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedSnippet(id);
+    setTimeout(() => setCopiedSnippet(null), 2000);
+  };
 
   if (!isOpen) return null;
 
@@ -107,6 +120,17 @@ export const ArchitectureModal: React.FC<ArchitectureModalProps> = ({
           >
             <Cpu className="h-4 w-4" />
             Design Tradeoffs (301 vs 302, MD5 vs Base62)
+          </button>
+          <button
+            onClick={() => setActiveArchTab('spring')}
+            className={`pb-3 border-b-2 transition-all flex items-center gap-1.5 ${
+              activeArchTab === 'spring'
+                ? 'border-emerald-400 text-emerald-300'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Coffee className="h-4 w-4 text-emerald-400" />
+            Java &amp; Spring Boot 3 Backend
           </button>
         </div>
 
@@ -307,6 +331,147 @@ export const ArchitectureModal: React.FC<ArchitectureModalProps> = ({
                     <p className="text-slate-300 text-[11px]">
                       Browser re-requests the server every click. Enables 100% accurate click analytics, geographic telemetry, and password/expiry enforcement.
                     </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeArchTab === 'spring' && (
+            <div className="space-y-6">
+              {/* Header Box */}
+              <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                      <Coffee className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-bold text-white">Java 17 / 21 &amp; Spring Boot 3.3.3 Enterprise Backend</h3>
+                        <span className="rounded-full bg-emerald-500/20 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-mono text-emerald-300 font-bold">
+                          Ready in /backend-spring-boot
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Production architecture featuring Spring Security OAuth2, Spring Data JPA, and Base62 encoding engine.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Architecture Pillars Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-4 space-y-2">
+                  <div className="flex items-center gap-2 text-emerald-400">
+                    <ShieldCheck className="h-4 w-4" />
+                    <span className="text-xs font-bold uppercase tracking-wider">Spring Security 6</span>
+                  </div>
+                  <p className="text-xs text-slate-300">
+                    Integrated <code className="text-emerald-300">spring-boot-starter-oauth2-client</code> for Google OAuth 2.0 with JJWT stateless token authentication.
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-4 space-y-2">
+                  <div className="flex items-center gap-2 text-blue-400">
+                    <Database className="h-4 w-4" />
+                    <span className="text-xs font-bold uppercase tracking-wider">Spring Data JPA</span>
+                  </div>
+                  <p className="text-xs text-slate-300">
+                    Hibernate ORM with dual compatibility: embedded zero-config H2 for local dev and PostgreSQL for production scale.
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-4 space-y-2">
+                  <div className="flex items-center gap-2 text-amber-400">
+                    <Zap className="h-4 w-4" />
+                    <span className="text-xs font-bold uppercase tracking-wider">Base62 &amp; HTTP 302</span>
+                  </div>
+                  <p className="text-xs text-slate-300">
+                    Bijective 62-character mathematical encoding paired with low-latency redirection controllers and real-time telemetry logging.
+                  </p>
+                </div>
+              </div>
+
+              {/* Code Samples & File Tree */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+                    <FolderTree className="h-4 w-4 text-emerald-400" />
+                    Project Structure Created in Workspace
+                  </h4>
+                  <span className="text-[11px] font-mono text-slate-400">
+                    Location: <code className="text-teal-300">/backend-spring-boot</code>
+                  </span>
+                </div>
+
+                <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs text-slate-300 overflow-x-auto">
+                  <pre className="text-[11px] leading-relaxed text-slate-300">
+{`backend-spring-boot/
+├── pom.xml                               # Spring Boot 3.3.3, JPA, Security, JJWT, PostgreSQL
+├── Dockerfile                            # Multi-stage Eclipse Temurin JRE build
+├── README.md                             # Setup, configuration & deployment guide
+└── src/main/
+    ├── java/com/minify/
+    │   ├── MinifyApplication.java        # Spring Boot application runner
+    │   ├── config/SecurityConfig.java    # OAuth2 Google Client, CORS, JWT filters
+    │   ├── controller/
+    │   │   ├── UrlShortenerController.java # /api/shorten, /api/links, /api/analytics
+    │   │   ├── AuthController.java       # /api/auth/me, /api/auth/config
+    │   │   └── RedirectController.java   # /{code} 302 Redirection & click tracking
+    │   ├── model/                        # JPA Entities: ShortLink, ClickLog, User
+    │   ├── repository/                   # Spring Data JPA interfaces
+    │   ├── security/JwtTokenProvider.java # JWT generation & verification
+    │   └── service/                      # UrlShortenerService & Base62Service
+    └── resources/application.yml         # Google OAuth & H2/PostgreSQL configuration`}
+                  </pre>
+                </div>
+
+                {/* Commands Box */}
+                <div className="rounded-xl border border-slate-800 bg-slate-950/90 p-4 space-y-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+                    <Terminal className="h-4 w-4 text-emerald-400" />
+                    How to Run with Maven or Docker
+                  </h4>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="rounded-lg border border-slate-800 bg-slate-900/90 p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-white">Local Run (Maven)</span>
+                        <button
+                          onClick={() => handleCopy('cd backend-spring-boot && mvn spring-boot:run', 'mvn-run')}
+                          className="flex items-center gap-1 text-[10px] text-slate-400 hover:text-white"
+                        >
+                          {copiedSnippet === 'mvn-run' ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                          Copy
+                        </button>
+                      </div>
+                      <div className="rounded bg-slate-950 p-2 font-mono text-[11px] text-emerald-300">
+                        cd backend-spring-boot<br />
+                        mvn spring-boot:run
+                      </div>
+                      <p className="text-[10px] text-slate-400">
+                        Starts on <code className="text-blue-300">http://localhost:8080</code> with H2 console at <code className="text-blue-300">/h2-console</code>.
+                      </p>
+                    </div>
+
+                    <div className="rounded-lg border border-slate-800 bg-slate-900/90 p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-white">Container Build (Docker)</span>
+                        <button
+                          onClick={() => handleCopy('docker build -t minify-spring-boot:1.0 . && docker run -p 8080:8080 minify-spring-boot:1.0', 'docker-run')}
+                          className="flex items-center gap-1 text-[10px] text-slate-400 hover:text-white"
+                        >
+                          {copiedSnippet === 'docker-run' ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                          Copy
+                        </button>
+                      </div>
+                      <div className="rounded bg-slate-950 p-2 font-mono text-[11px] text-emerald-300">
+                        docker build -t minify-backend .<br />
+                        docker run -p 8080:8080 minify-backend
+                      </div>
+                      <p className="text-[10px] text-slate-400">
+                        Compiles lightweight production image with Eclipse Temurin 17 JRE.
+                      </p>
+                    </div>
                   </div>
                 </div>
               </div>

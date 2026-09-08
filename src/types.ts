@@ -36,6 +36,24 @@ export interface ShortLink {
   utm?: UtmParams;
   clickLogs: ClickLog[];
   shortUrl: string;
+  userId?: string;
+  userEmail?: string;
+}
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  picture?: string;
+  provider: 'google' | 'demo';
+  createdAt: string;
+}
+
+export interface AuthState {
+  user: User | null;
+  isAuthenticated: boolean;
+  isConfigured: boolean;
+  loading: boolean;
 }
 
 export interface ShortenRequest {

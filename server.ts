@@ -81,6 +81,99 @@ interface StoredLink {
     content?: string;
   };
   clickLogs: ClickLogEntry[];
+  userId?: string;
+  userEmail?: string;
+}
+
+// --- GOOGLE OAUTH 2.0 USER & SESSION TYPES ---
+interface UserAccount {
+  id: string;
+  email: string;
+  name: string;
+  picture?: string;
+  provider: 'google' | 'demo';
+  createdAt: string;
+}
+
+const usersDb = new Map<string, UserAccount>();
+const sessionsDb = new Map<string, { user: UserAccount; createdAt: number }>();
+
+function parseCookies(req: Request): Record<string, string> {
+  const list: Record<string, string> = {};
+  const cookieHeader = req.headers.cookie;
+  if (!cookieHeader) return list;
+  cookieHeader.split(';').forEach((cookie) => {
+    const parts = cookie.split('=');
+    const name = parts[0].trim();
+    const val = parts.slice(1).join('=').trim();
+    if (name) list[name] = decodeURIComponent(val);
+  });
+  return list;
+}
+
+function getAuthUser(req: Request): UserAccount | null {
+  const authHeader = req.headers.authorization;
+  let token = '';
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    token = authHeader.slice(7).trim();
+  } else {
+    const cookies = parseCookies(req);
+    if (cookies.minify_token) {
+      token = cookies.minify_token;
+    }
+  }
+
+  if (!token) return null;
+  const session = sessionsDb.get(token);
+  if (!session) return null;
+  if (Date.now() - session.createdAt > 30 * 24 * 3600 * 1000) {
+    sessionsDb.delete(token);
+    return null;
+  }
+  return session.user;
+}
+
+function getAppOrigin(req?: Request): string {
+  if (req) {
+    if (req.headers.origin && typeof req.headers.origin === 'string' && !req.headers.origin.includes('localhost')) {
+      return req.headers.origin.replace(/\/$/, '');
+    }
+    const forwardedHost = req.headers['x-forwarded-host'];
+    if (forwardedHost) {
+      const host = Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost;
+      const forwardedProto = req.headers['x-forwarded-proto'] || 'https';
+      const proto = Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto;
+      return `${proto}://${host}`;
+    }
+    if (req.headers.referer && typeof req.headers.referer === 'string' && !req.headers.referer.includes('localhost')) {
+      try {
+        const parsed = new URL(req.headers.referer);
+        return parsed.origin;
+      } catch {}
+    }
+    if (req.headers.host && !req.headers.host.includes('localhost')) {
+      const proto = req.headers['x-forwarded-proto'] || 'https';
+      return `${proto}://${req.headers.host}`;
+    }
+  }
+  if (process.env.APP_URL) {
+    return process.env.APP_URL.replace(/\/$/, '');
+  }
+  if (req) {
+    const host = req.headers.host || `localhost:${PORT}`;
+    const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+    return `${proto}://${host}`;
+  }
+  return `http://localhost:${PORT}`;
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
 }
 
 // In-Memory Database (Source of Truth)
@@ -234,10 +327,22 @@ function seedDemoData() {
 seedDemoData();
 
 // Helper: Format link for API response
-function formatLinkResponse(link: StoredLink, hostHeader?: string) {
-  const host = hostHeader || 'localhost:3000';
-  const protocol = host.includes('localhost') ? 'http' : 'https';
-  const shortUrl = `${protocol}://${host}/${link.code}`;
+function formatLinkResponse(link: StoredLink, reqOrHost?: Request | string) {
+  let origin = '';
+  if (typeof reqOrHost === 'object' && reqOrHost !== null && 'headers' in reqOrHost) {
+    origin = getAppOrigin(reqOrHost as Request);
+  } else if (typeof reqOrHost === 'string' && reqOrHost) {
+    if (reqOrHost.startsWith('http://') || reqOrHost.startsWith('https://')) {
+      origin = reqOrHost;
+    } else {
+      const proto = reqOrHost.includes('localhost') ? 'http' : 'https';
+      origin = `${proto}://${reqOrHost}`;
+    }
+  } else {
+    origin = getAppOrigin();
+  }
+
+  const shortUrl = `${origin}/${link.code}`;
 
   return {
     id: link.id,
@@ -255,6 +360,8 @@ function formatLinkResponse(link: StoredLink, hostHeader?: string) {
     tags: link.tags,
     utm: link.utm,
     shortUrl,
+    userId: link.userId,
+    userEmail: link.userEmail,
     clickLogs: link.clickLogs.slice(0, 50), // Send latest 50 logs
   };
 }
@@ -365,6 +472,8 @@ app.post('/api/shorten', (req, res) => {
     }
   }
 
+  const authUser = getAuthUser(req);
+
   const newLink: StoredLink = {
     id: linkId,
     code,
@@ -381,6 +490,8 @@ app.post('/api/shorten', (req, res) => {
     tags: Array.isArray(tags) ? tags : [],
     utm: utm || undefined,
     clickLogs: [],
+    userId: authUser ? authUser.id : undefined,
+    userEmail: authUser ? authUser.email : undefined,
   };
 
   linksDb.set(code.toLowerCase(), newLink);
@@ -395,10 +506,9 @@ app.post('/api/shorten', (req, res) => {
     hits: 0,
   });
 
-  const hostHeader = req.get('host');
   res.status(201).json({
     success: true,
-    data: formatLinkResponse(newLink, hostHeader),
+    data: formatLinkResponse(newLink, req),
   });
 });
 
@@ -414,7 +524,6 @@ app.post('/api/bulk-shorten', (req, res) => {
     return res.status(400).json({ error: 'Bulk shortening is limited to 50 URLs per request.' });
   }
 
-  const hostHeader = req.get('host');
   const results = [];
   const errors = [];
 
@@ -465,7 +574,7 @@ app.post('/api/bulk-shorten', (req, res) => {
         hits: 0,
       });
 
-      results.push(formatLinkResponse(newLink, hostHeader));
+      results.push(formatLinkResponse(newLink, req));
     } catch {
       errors.push({ url: rawUrl, error: 'Invalid URL format' });
     }
@@ -479,12 +588,20 @@ app.post('/api/bulk-shorten', (req, res) => {
   });
 });
 
-// 5. Get all shortened links (with search, tag filters, sort)
+// 5. Get all shortened links (with search, tag filters, sort, user filter)
 app.get('/api/links', (req, res) => {
-  const { search, tag, active, sort = 'recent' } = req.query;
-  const hostHeader = req.get('host');
+  const { search, tag, active, sort = 'recent', filter } = req.query;
+  const authUser = getAuthUser(req);
 
   let list = Array.from(linksDb.values());
+
+  if (filter === 'my') {
+    if (!authUser) {
+      list = [];
+    } else {
+      list = list.filter((l) => l.userId === authUser.id);
+    }
+  }
 
   if (search && typeof search === 'string') {
     const q = search.toLowerCase();
@@ -519,7 +636,7 @@ app.get('/api/links', (req, res) => {
   res.json({
     success: true,
     total: list.length,
-    data: list.map((l) => formatLinkResponse(l, hostHeader)),
+    data: list.map((l) => formatLinkResponse(l, req)),
   });
 });
 
@@ -532,8 +649,7 @@ app.get('/api/links/:code', (req, res) => {
     return res.status(404).json({ error: 'Short link not found.' });
   }
 
-  const hostHeader = req.get('host');
-  const formatted = formatLinkResponse(link, hostHeader);
+  const formatted = formatLinkResponse(link, req);
 
   // Compute rich analytics breakdown
   const referrerMap = new Map<string, number>();
@@ -665,10 +781,9 @@ app.patch('/api/links/:code', (req, res) => {
     hits: link.clicks,
   });
 
-  const hostHeader = req.get('host');
   res.json({
     success: true,
-    data: formatLinkResponse(link, hostHeader),
+    data: formatLinkResponse(link, req),
   });
 });
 
@@ -715,11 +830,10 @@ app.get('/api/preview/:code', (req, res) => {
     return res.status(404).json({ error: 'Short link not found.' });
   }
 
-  const hostHeader = req.get('host');
   res.json({
     success: true,
     data: {
-      ...formatLinkResponse(link, hostHeader),
+      ...formatLinkResponse(link, req),
       destinationDomain: new URL(link.originalUrl).hostname,
       isSafe: true,
       safetyStatus: 'Verified Clean & Safe',
@@ -730,8 +844,7 @@ app.get('/api/preview/:code', (req, res) => {
 
 // 11. Graphify Knowledge Graph API Endpoint
 app.get('/api/knowledge/graph', (req, res) => {
-  const hostHeader = req.get('host');
-  const allLinks = Array.from(linksDb.values()).map((l) => formatLinkResponse(l, hostHeader));
+  const allLinks = Array.from(linksDb.values()).map((l) => formatLinkResponse(l, req));
   res.json({
     success: true,
     data: {
@@ -754,6 +867,241 @@ app.get('/api/codebase/graph', (_req, res) => {
   });
 });
 
+// --- GOOGLE OAUTH 2.0 API & POPUP CALLBACK ROUTES ---
+
+// 13. Get Google OAuth Authorization URL
+app.get('/api/auth/google/url', (req, res) => {
+  const origin = getAppOrigin(req);
+  const redirectUri = req.query.redirect_uri?.toString() || `${origin}/auth/google/callback`;
+  const isConfigured = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+
+  if (!isConfigured) {
+    return res.json({
+      configured: false,
+      url: null,
+      message: 'GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET is not configured in environment variables.',
+      redirectUri,
+    });
+  }
+
+  const params = new URLSearchParams({
+    client_id: process.env.GOOGLE_CLIENT_ID!,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    scope: 'openid email profile',
+    access_type: 'offline',
+    prompt: 'select_account',
+    state: 'minify_' + Math.random().toString(36).substring(2, 10),
+  });
+
+  const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
+  res.json({
+    configured: true,
+    url: authUrl,
+    redirectUri,
+  });
+});
+
+// 14. Google OAuth 2.0 Callback Handler with postMessage
+app.get(['/auth/google/callback', '/auth/google/callback/'], async (req, res) => {
+  const { code, error, error_description } = req.query;
+
+  if (error) {
+    return res.send(`
+      <!DOCTYPE html>
+      <html>
+        <head><title>Authentication Cancelled</title></head>
+        <body style="font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0;">
+          <script>
+            if (window.opener) {
+              window.opener.postMessage({ type: 'OAUTH_AUTH_ERROR', error: ${JSON.stringify(error_description || error)} }, '*');
+              window.close();
+            }
+          </script>
+          <div style="text-align: center; padding: 32px; background: #1e293b; border-radius: 12px; border: 1px solid #334155; max-width: 420px;">
+            <h2 style="color: #ef4444; margin-top: 0;">Google Sign-In Cancelled</h2>
+            <p style="color: #94a3b8; font-size: 14px;">${escapeHtml(String(error_description || error))}</p>
+            <button onclick="window.close()" style="margin-top: 16px; background: #334155; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer;">Close Window</button>
+          </div>
+        </body>
+      </html>
+    `);
+  }
+
+  if (!code || typeof code !== 'string') {
+    return res.status(400).send('Missing authorization code');
+  }
+
+  try {
+    const origin = getAppOrigin(req);
+    const redirectUri = `${origin}/auth/google/callback`;
+
+    // Exchange authorization code for tokens
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: process.env.GOOGLE_CLIENT_ID || '',
+        client_secret: process.env.GOOGLE_CLIENT_SECRET || '',
+        redirect_uri: redirectUri,
+        grant_type: 'authorization_code',
+      }),
+    });
+
+    const tokenData = await tokenRes.json();
+
+    if (!tokenRes.ok || !tokenData.access_token) {
+      console.error('Google token exchange error:', tokenData);
+      throw new Error(tokenData.error_description || tokenData.error || 'Failed to exchange authorization code');
+    }
+
+    // Retrieve verified profile info
+    const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    });
+
+    const profile = await userRes.json();
+    if (!profile.email) {
+      throw new Error('Google did not return an email address.');
+    }
+
+    const user: UserAccount = {
+      id: profile.sub || `google_${Date.now()}`,
+      email: profile.email,
+      name: profile.name || profile.email.split('@')[0],
+      picture: profile.picture,
+      provider: 'google',
+      createdAt: new Date().toISOString(),
+    };
+
+    usersDb.set(user.id, user);
+    usersDb.set(user.email, user);
+
+    const sessionToken = `tok_g_${Math.random().toString(36).substring(2)}${Date.now().toString(36)}`;
+    sessionsDb.set(sessionToken, { user, createdAt: Date.now() });
+
+    // Set cookie with SameSite=None and Secure for iframe compliance
+    res.setHeader(
+      'Set-Cookie',
+      `minify_token=${sessionToken}; Path=/; Max-Age=${30 * 24 * 3600}; SameSite=None; Secure; HttpOnly`
+    );
+
+    res.send(`
+      <!DOCTYPE html>
+      <html>
+        <head><title>Google Authentication Successful</title></head>
+        <body style="font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0;">
+          <script>
+            if (window.opener) {
+              window.opener.postMessage({
+                type: 'OAUTH_AUTH_SUCCESS',
+                token: ${JSON.stringify(sessionToken)},
+                user: ${JSON.stringify(user)}
+              }, '*');
+              window.close();
+            } else {
+              window.location.href = '/';
+            }
+          </script>
+          <div style="text-align: center; padding: 32px; background: #1e293b; border-radius: 12px; border: 1px solid #334155; max-width: 380px;">
+            <div style="font-size: 36px; margin-bottom: 12px;">✅</div>
+            <h3 style="margin: 0 0 8px 0; color: white;">Signed in with Google</h3>
+            <p style="color: #94a3b8; font-size: 14px; margin: 0 0 16px 0;">Logged in as <b>${escapeHtml(user.email)}</b>. Closing window...</p>
+            <button onclick="window.close()" style="background: #2563eb; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer;">Close Window</button>
+          </div>
+        </body>
+      </html>
+    `);
+  } catch (err: any) {
+    console.error('OAuth Callback processing error:', err);
+    res.send(`
+      <!DOCTYPE html>
+      <html>
+        <head><title>Authentication Error</title></head>
+        <body style="font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0;">
+          <script>
+            if (window.opener) {
+              window.opener.postMessage({ type: 'OAUTH_AUTH_ERROR', error: ${JSON.stringify(err.message || 'Authentication error')} }, '*');
+              window.close();
+            }
+          </script>
+          <div style="text-align: center; padding: 32px; background: #1e293b; border-radius: 12px; border: 1px solid #ef4444; max-width: 420px;">
+            <h3 style="color: #ef4444; margin: 0 0 8px 0;">Authentication Error</h3>
+            <p style="color: #94a3b8; font-size: 14px;">${escapeHtml(err.message || 'Could not complete Google OAuth exchange.')}</p>
+            <button onclick="window.close()" style="margin-top: 16px; background: #334155; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer;">Close</button>
+          </div>
+        </body>
+      </html>
+    `);
+  }
+});
+
+// 15. Demo Login (for preview testing before credentials configured)
+app.post('/api/auth/demo-login', (req, res) => {
+  const user: UserAccount = {
+    id: 'user_google_demo_9821',
+    email: req.body.email || 'developer.user@gmail.com',
+    name: req.body.name || 'Demo Google User',
+    picture: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&auto=format&fit=crop&q=80',
+    provider: 'demo',
+    createdAt: new Date().toISOString(),
+  };
+
+  usersDb.set(user.id, user);
+  usersDb.set(user.email, user);
+
+  const sessionToken = `tok_demo_${Math.random().toString(36).substring(2)}${Date.now().toString(36)}`;
+  sessionsDb.set(sessionToken, { user, createdAt: Date.now() });
+
+  res.setHeader(
+    'Set-Cookie',
+    `minify_token=${sessionToken}; Path=/; Max-Age=${30 * 24 * 3600}; SameSite=None; Secure; HttpOnly`
+  );
+
+  res.json({ success: true, token: sessionToken, user });
+});
+
+// 16. Current authenticated user profile
+app.get('/api/auth/me', (req, res) => {
+  const user = getAuthUser(req);
+  const isConfigured = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+  res.json({
+    authenticated: !!user,
+    user,
+    isConfigured,
+  });
+});
+
+// 17. Logout
+app.post('/api/auth/logout', (req, res) => {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    sessionsDb.delete(token);
+  }
+  const cookies = parseCookies(req);
+  if (cookies.minify_token) {
+    sessionsDb.delete(cookies.minify_token);
+  }
+  res.setHeader('Set-Cookie', 'minify_token=; Path=/; Max-Age=0; SameSite=None; Secure; HttpOnly');
+  res.json({ success: true, message: 'Logged out successfully' });
+});
+
+// 18. OAuth Configuration details
+app.get('/api/auth/config', (req, res) => {
+  const origin = getAppOrigin(req);
+  res.json({
+    isConfigured: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
+    googleClientIdConfigured: Boolean(process.env.GOOGLE_CLIENT_ID),
+    googleClientSecretConfigured: Boolean(process.env.GOOGLE_CLIENT_SECRET),
+    redirectUris: {
+      current: `${origin}/auth/google/callback`,
+      dev: 'https://ais-dev-r3iumjw6lpvffqd6twdw3j-554124315897.asia-east1.run.app/auth/google/callback',
+      shared: 'https://ais-pre-r3iumjw6lpvffqd6twdw3j-554124315897.asia-east1.run.app/auth/google/callback',
+    },
+  });
+});
 
 // --- ULTRA-LOW LATENCY REDIRECTION ENGINE (HTTP 301 / 302) ---
 // Route: /r/:code or direct /:code
@@ -769,12 +1117,13 @@ async function handleRedirection(req: Request, res: Response, next: NextFunction
 
   const code = rawCode.toLowerCase();
 
-  // Guard against Vite & system files
+  // Guard against Vite, auth & system files
   if (
     code.startsWith('@') ||
     code.startsWith('src') ||
     code.startsWith('assets') ||
     code.startsWith('api') ||
+    code.startsWith('auth') ||
     code.includes('.') ||
     isReservedAlias(code)
   ) {

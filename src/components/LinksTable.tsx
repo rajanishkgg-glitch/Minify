@@ -19,7 +19,7 @@ import {
   TrendingUp,
   AlertCircle,
 } from 'lucide-react';
-import { ShortLink } from '../types';
+import { ShortLink, User } from '../types';
 
 interface LinksTableProps {
   links: ShortLink[];
@@ -29,6 +29,8 @@ interface LinksTableProps {
   onDeleteLink: (code: string) => void;
   onToggleActive: (code: string, active: boolean) => void;
   onEditLink: (link: ShortLink) => void;
+  currentUser?: User | null;
+  onOpenGoogleAuth?: () => void;
 }
 
 export const LinksTable: React.FC<LinksTableProps> = ({
@@ -39,12 +41,20 @@ export const LinksTable: React.FC<LinksTableProps> = ({
   onDeleteLink,
   onToggleActive,
   onEditLink,
+  currentUser,
+  onOpenGoogleAuth,
 }) => {
   const [search, setSearch] = useState('');
   const [selectedTag, setSelectedTag] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [ownershipFilter, setOwnershipFilter] = useState<'all' | 'mine'>('all');
   const [sortBy, setSortBy] = useState<'recent' | 'clicks' | 'alpha'>('recent');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  // Count user's personal links
+  const myLinksCount = currentUser
+    ? links.filter((l) => l.userId === currentUser.id || l.userEmail === currentUser.email).length
+    : 0;
 
   // Extract all unique tags
   const allTags = Array.from(
@@ -69,7 +79,13 @@ export const LinksTable: React.FC<LinksTableProps> = ({
         (statusFilter === 'active' && l.isActive) ||
         (statusFilter === 'inactive' && !l.isActive);
 
-      return matchSearch && matchTag && matchStatus;
+      const matchOwnership =
+        ownershipFilter === 'all' ||
+        (ownershipFilter === 'mine' &&
+          currentUser &&
+          (l.userId === currentUser.id || l.userEmail === currentUser.email));
+
+      return matchSearch && matchTag && matchStatus && matchOwnership;
     })
     .sort((a, b) => {
       if (sortBy === 'clicks') return b.clicks - a.clicks;
@@ -161,6 +177,58 @@ export const LinksTable: React.FC<LinksTableProps> = ({
 
       {/* Control bar: Search, filters, sort & export */}
       <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 sm:p-6 shadow-xl mb-6 space-y-4">
+        {/* Ownership switcher: All Links vs My Links */}
+        <div className="flex items-center justify-between border-b border-slate-800 pb-3 flex-wrap gap-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setOwnershipFilter('all')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                ownershipFilter === 'all'
+                  ? 'bg-slate-800 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+              }`}
+            >
+              All URLs ({links.length})
+            </button>
+            <button
+              onClick={() => {
+                if (!currentUser && onOpenGoogleAuth) {
+                  onOpenGoogleAuth();
+                } else {
+                  setOwnershipFilter('mine');
+                }
+              }}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                ownershipFilter === 'mine'
+                  ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+              }`}
+            >
+              <svg viewBox="0 0 24 24" className="h-3.5 w-3.5">
+                <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.67v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.16z"/>
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.26v3.15C3.26 21.36 7.33 24 12 24z"/>
+                <path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.26C.46 8.16 0 9.97 0 12s.46 3.84 1.26 5.42l4.02-3.15z"/>
+                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.26 6.58l4.02 3.15c.95-2.83 3.6-4.98 6.72-4.98z"/>
+              </svg>
+              <span>My Google Links</span>
+              {currentUser && (
+                <span className="ml-0.5 rounded-full bg-blue-500/20 px-1.5 py-0.2 text-[10px]">
+                  {myLinksCount}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {!currentUser && onOpenGoogleAuth && (
+            <button
+              onClick={onOpenGoogleAuth}
+              className="text-[11px] text-blue-400 hover:text-blue-300 underline underline-offset-2 flex items-center gap-1"
+            >
+              Sign in with Google to claim & sync your personal links &rarr;
+            </button>
+          )}
+        </div>
+
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           {/* Search box */}
           <div className="relative flex-1">
@@ -294,6 +362,23 @@ export const LinksTable: React.FC<LinksTableProps> = ({
                           UTM
                         </span>
                       )}
+
+                      {/* Google User Ownership Badge */}
+                      {currentUser && (link.userId === currentUser.id || link.userEmail === currentUser.email) ? (
+                        <span className="inline-flex items-center gap-1 rounded bg-blue-500/15 px-2 py-0.5 text-[10px] font-semibold text-blue-300 border border-blue-500/30">
+                          <svg viewBox="0 0 24 24" className="h-2.5 w-2.5 shrink-0">
+                            <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.67v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.16z"/>
+                            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.26v3.15C3.26 21.36 7.33 24 12 24z"/>
+                            <path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.26C.46 8.16 0 9.97 0 12s.46 3.84 1.26 5.42l4.02-3.15z"/>
+                            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.26 6.58l4.02 3.15c.95-2.83 3.6-4.98 6.72-4.98z"/>
+                          </svg>
+                          My Link
+                        </span>
+                      ) : link.userEmail ? (
+                        <span className="text-[10px] text-slate-400 bg-slate-800/80 px-2 py-0.5 rounded border border-slate-700/60">
+                          {link.userEmail}
+                        </span>
+                      ) : null}
 
                       {/* Tags */}
                       {link.tags &&

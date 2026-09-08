@@ -53,7 +53,13 @@ export const EditLinkModal: React.FC<EditLinkModalProps> = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to update link');
 
-      onSave(data.data);
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const resolvedLink = {
+        ...data.data,
+        shortUrl: origin ? `${origin}/${data.data.code}` : data.data.shortUrl,
+      };
+
+      onSave(resolvedLink);
       onClose();
     } catch (err: any) {
       setError(err.message || 'Error updating link');

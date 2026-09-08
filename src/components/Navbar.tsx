@@ -14,7 +14,7 @@ import {
   ShieldCheck,
   CreditCard,
 } from 'lucide-react';
-import { SystemStats } from '../types';
+import { SystemStats, User } from '../types';
 
 interface NavbarProps {
   stats: SystemStats | null;
@@ -24,6 +24,9 @@ interface NavbarProps {
   onOpenArch: () => void;
   onOpenApi: () => void;
   onOpenPricing: () => void;
+  currentUser: User | null;
+  onOpenGoogleAuth: () => void;
+  onLogout: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -34,110 +37,86 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenArch,
   onOpenApi,
   onOpenPricing,
+  currentUser,
+  onOpenGoogleAuth,
+  onLogout,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+  const [userDropdownOpen, setUserDropdownOpen] = React.useState(false);
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md">
+    <header className="sticky top-0 z-40 w-full border-b border-[#003859] bg-[#002740] shadow-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        {/* Brand Logo */}
-        <div className="flex items-center gap-3">
+        {/* Brand Logo - Authentic TinyURL style */}
+        <div className="flex items-center gap-6">
           <button
             onClick={() => setActiveTab('shortener')}
             className="flex items-center gap-2.5 text-left group focus:outline-none"
             id="brand-logo-btn"
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-tr from-blue-600 to-teal-400 p-0.5 shadow-lg shadow-blue-500/20 group-hover:scale-105 transition-transform duration-200">
-              <div className="flex h-full w-full items-center justify-center rounded-[10px] bg-slate-950">
-                <Link2 className="h-5 w-5 text-teal-400 group-hover:text-blue-400 transition-colors" />
-              </div>
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-xl font-bold tracking-tight text-white font-mono">
-                  Minify
-                </span>
-                <span className="rounded bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-blue-400 border border-blue-500/20 uppercase tracking-wide">
-                  TinyURL Replica
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-400 hidden sm:block">
-                Ultra-low latency Base62 shortener
-              </p>
+            <div className="flex items-center gap-2">
+              <span className="text-2xl font-black tracking-tight text-white font-sans uppercase">
+                URL SHORTENER
+              </span>
             </div>
           </button>
+
+          {/* Desktop Navigation Links */}
+          <nav className="hidden lg:flex items-center gap-5 text-sm font-medium text-slate-200">
+            <button
+              onClick={onOpenPricing}
+              className="hover:text-teal-300 transition-colors py-1"
+              id="nav-plans-btn"
+            >
+              Plans
+            </button>
+            <button
+              onClick={() => {
+                setActiveTab('shortener');
+                const el = document.getElementById('plans-include-section');
+                if (el) el.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className="hover:text-teal-300 transition-colors py-1"
+              id="nav-features-btn"
+            >
+              Features
+            </button>
+            <button
+              onClick={() => setActiveTab('links')}
+              className={`hover:text-teal-300 transition-colors py-1 ${activeTab === 'links' ? 'text-teal-300 font-bold' : ''}`}
+              id="nav-links-btn"
+            >
+              My URLs
+            </button>
+            <button
+              onClick={onOpenBulk}
+              className="hover:text-teal-300 transition-colors py-1"
+              id="nav-bulk-btn"
+            >
+              Bulk Shorten
+            </button>
+            <button
+              onClick={onOpenArch}
+              className="hover:text-teal-300 transition-colors py-1"
+              id="nav-arch-btn"
+            >
+              Architecture
+            </button>
+            <button
+              onClick={onOpenApi}
+              className="hover:text-teal-300 transition-colors py-1"
+              id="nav-api-btn"
+            >
+              API
+            </button>
+          </nav>
         </div>
 
-        {/* Desktop Navigation Links */}
-        <nav className="hidden lg:flex items-center gap-1 bg-slate-900/60 p-1 rounded-xl border border-slate-800/60">
-          <button
-            onClick={() => setActiveTab('shortener')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
-              activeTab === 'shortener'
-                ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30 font-bold'
-                : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
-            }`}
-            id="nav-shorten-btn"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            Shorten
-          </button>
-
-          <button
-            onClick={() => setActiveTab('links')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
-              activeTab === 'links'
-                ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30 font-bold'
-                : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
-            }`}
-            id="nav-links-btn"
-          >
-            <ListOrdered className="h-3.5 w-3.5" />
-            My URLs
-          </button>
-
-          <button
-            onClick={onOpenBulk}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/60 transition-all"
-            id="nav-bulk-btn"
-          >
-            <Layers3 className="h-3.5 w-3.5" />
-            Bulk
-          </button>
-
-          <button
-            onClick={onOpenArch}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/60 transition-all"
-            id="nav-arch-btn"
-          >
-            <Layers className="h-3.5 w-3.5" />
-            Arch
-          </button>
-
-          <button
-            onClick={onOpenPricing}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/60 transition-all"
-            id="nav-pricing-btn"
-          >
-            <CreditCard className="h-3.5 w-3.5" />
-            Pricing
-          </button>
-
-          <button
-            onClick={onOpenApi}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/60 transition-all"
-            id="nav-api-btn"
-          >
-            <Code2 className="h-3.5 w-3.5" />
-            API
-          </button>
-        </nav>
-
-        {/* System Health / Status & CTA */}
-        <div className="hidden sm:flex items-center gap-3">
+        {/* Right Actions: System Health, Auth & Sign Up */}
+        <div className="hidden sm:flex items-center gap-4">
           {stats && (
             <div
-              className="flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1 text-xs text-emerald-300"
+              className="hidden xl:flex items-center gap-2 rounded-full border border-emerald-500/30 bg-[#003859]/60 px-2.5 py-1 text-xs text-emerald-300"
               title={`Cache hit ratio: ${stats.cacheHitRatio}% | Latency: ${stats.averageLatencyMs}ms`}
             >
               <span className="relative flex h-2 w-2">
@@ -150,17 +129,136 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           )}
 
+          {/* User profile or Log In */}
+          {currentUser ? (
+            <div className="relative">
+              <button
+                onClick={() => setUserDropdownOpen(!userDropdownOpen)}
+                id="user-profile-menu-btn"
+                className="flex items-center gap-2 rounded-lg bg-[#003859] border border-[#004f77] hover:border-teal-400/50 px-3 py-1.5 text-xs text-white transition-all"
+              >
+                {currentUser.picture ? (
+                  <img
+                    src={currentUser.picture}
+                    alt={currentUser.name}
+                    className="h-6 w-6 rounded-full ring-1 ring-teal-400 object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[#00828a] text-white font-bold text-xs">
+                    {currentUser.name.charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <span className="max-w-[100px] truncate font-medium">
+                  {currentUser.name.split(' ')[0]}
+                </span>
+                <ChevronDown className="h-3 w-3 text-slate-400" />
+              </button>
+
+              {userDropdownOpen && (
+                <div
+                  id="user-profile-dropdown"
+                  className="absolute right-0 mt-2 w-56 rounded-xl bg-slate-900 border border-slate-800 p-2 shadow-xl z-50 text-xs"
+                >
+                  <div className="p-2 border-b border-slate-800 mb-1">
+                    <p className="font-semibold text-white truncate">{currentUser.name}</p>
+                    <p className="text-[11px] text-slate-400 truncate">{currentUser.email}</p>
+                    <span className="inline-flex items-center gap-1 mt-1 text-[10px] text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
+                      <ShieldCheck className="h-3 w-3" />
+                      Google Verified
+                    </span>
+                  </div>
+
+                  <button
+                    onClick={() => {
+                      onOpenGoogleAuth();
+                      setUserDropdownOpen(false);
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+                  >
+                    Account & OAuth Info
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setActiveTab('links');
+                      setUserDropdownOpen(false);
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+                  >
+                    View My Short URLs
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      onLogout();
+                      setUserDropdownOpen(false);
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 text-red-400 hover:bg-red-950/40 rounded-lg transition-colors mt-1"
+                  >
+                    Sign Out
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <button
+              onClick={onOpenGoogleAuth}
+              id="navbar-google-signin-btn"
+              className="text-sm font-semibold text-white hover:text-teal-300 transition-colors px-2 py-1"
+            >
+              Log In
+            </button>
+          )}
+
+          {/* Authentic TinyURL "Sign Up" Teal CTA */}
           <button
-            onClick={() => setActiveTab('shortener')}
-            className="inline-flex items-center justify-center rounded-lg bg-gradient-to-r from-blue-600 to-teal-500 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-blue-600/20 hover:opacity-95 transition-opacity"
+            onClick={() => {
+              if (!currentUser) {
+                onOpenGoogleAuth();
+              } else {
+                setActiveTab('shortener');
+              }
+            }}
+            className="rounded-md bg-[#00828a] hover:bg-[#00929b] px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors"
             id="header-cta-btn"
           >
-            Create Link
+            {currentUser ? 'Create Link' : 'Sign Up'}
           </button>
         </div>
 
         {/* Mobile menu button */}
         <div className="flex lg:hidden items-center gap-2">
+          {/* Mobile quick avatar / sign in (only on screens < sm, where desktop sign in is hidden) */}
+          <div className="sm:hidden flex items-center">
+            {currentUser ? (
+              <button
+                onClick={onOpenGoogleAuth}
+                className="p-1 rounded-full border border-slate-700"
+              >
+                {currentUser.picture ? (
+                  <img
+                    src={currentUser.picture}
+                    alt={currentUser.name}
+                    className="h-7 w-7 rounded-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-white font-bold text-xs">
+                    {currentUser.name.charAt(0).toUpperCase()}
+                  </div>
+                )}
+              </button>
+            ) : (
+              <button
+                onClick={onOpenGoogleAuth}
+                className="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-700 bg-slate-900 text-white"
+              >
+                Sign In
+              </button>
+            )}
+          </div>
+
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 focus:outline-none"
@@ -174,6 +272,38 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Mobile Drawer Menu */}
       {mobileMenuOpen && (
         <div className="lg:hidden border-b border-slate-800 bg-slate-900/95 px-4 py-4 space-y-2 backdrop-blur-lg">
+          {currentUser && (
+            <div className="p-3 mb-2 rounded-xl bg-slate-800/80 border border-slate-700/60 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                {currentUser.picture ? (
+                  <img
+                    src={currentUser.picture}
+                    alt={currentUser.name}
+                    className="h-8 w-8 rounded-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-600 text-white font-bold text-xs">
+                    {currentUser.name.charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <div>
+                  <div className="text-xs font-semibold text-white">{currentUser.name}</div>
+                  <div className="text-[10px] text-slate-400">{currentUser.email}</div>
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  onLogout();
+                  setMobileMenuOpen(false);
+                }}
+                className="text-xs text-red-400 hover:underline"
+              >
+                Sign Out
+              </button>
+            </div>
+          )}
+
           <button
             onClick={() => {
               setActiveTab('shortener');

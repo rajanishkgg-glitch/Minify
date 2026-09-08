@@ -18,7 +18,8 @@ import { PasswordUnlockModal } from './components/PasswordUnlockModal';
 import { LinkPreviewModal } from './components/LinkPreviewModal';
 import { FeaturesSection } from './components/FeaturesSection';
 import { Footer } from './components/Footer';
-import { ShortLink, SystemStats } from './types';
+import { GoogleAuthModal } from './components/GoogleAuthModal';
+import { ShortLink, SystemStats, User } from './types';
 import {
   ListOrdered,
   Sparkles,
@@ -44,12 +45,52 @@ export default function App() {
   const [archModalOpen, setArchModalOpen] = useState(false);
   const [apiModalOpen, setApiModalOpen] = useState(false);
   const [pricingModalOpen, setPricingModalOpen] = useState(false);
+  const [googleAuthModalOpen, setGoogleAuthModalOpen] = useState(false);
+
+  // Authentication State
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
 
   // Interstitial States from query parameters
   const [unlockCode, setUnlockCode] = useState<string | null>(null);
   const [previewCode, setPreviewCode] = useState<string | null>(null);
 
   const [copiedRecentId, setCopiedRecentId] = useState<string | null>(null);
+
+  // Restore session on mount
+  const fetchCurrentUser = async () => {
+    try {
+      const res = await fetch('/api/auth/me');
+      const data = await res.json();
+      if (res.ok && data.authenticated && data.user) {
+        setCurrentUser(data.user);
+      }
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleLoginSuccess = (user: User, token: string) => {
+    setCurrentUser(user);
+    try {
+      localStorage.setItem('minify_token', token);
+    } catch {
+      // Ignore
+    }
+    fetchLinks();
+    fetchStats();
+  };
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      localStorage.removeItem('minify_token');
+    } catch (err) {
+      console.error('Logout error:', err);
+    }
+    setCurrentUser(null);
+    fetchLinks();
+    fetchStats();
+  };
 
   // Detect URL search params on mount (e.g. ?unlockCode=xyz or ?previewCode=xyz)
   useEffect(() => {
@@ -61,12 +102,21 @@ export default function App() {
     if (preview) setPreviewCode(preview);
   }, []);
 
+  const normalizeLinkWithOrigin = (link: ShortLink): ShortLink => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    if (!origin) return link;
+    return {
+      ...link,
+      shortUrl: `${origin}/${link.code}`,
+    };
+  };
+
   const fetchLinks = async () => {
     try {
       const res = await fetch('/api/links');
       const data = await res.json();
       if (res.ok && data.data) {
-        setLinks(data.data);
+        setLinks(data.data.map(normalizeLinkWithOrigin));
       }
     } catch (err) {
       console.error('Failed to fetch links:', err);
@@ -86,6 +136,7 @@ export default function App() {
   };
 
   useEffect(() => {
+    fetchCurrentUser();
     fetchLinks();
     fetchStats();
 
@@ -95,12 +146,14 @@ export default function App() {
   }, []);
 
   const handleLinkCreated = (newLink: ShortLink) => {
-    setLinks((prev) => [newLink, ...prev]);
+    const normalized = normalizeLinkWithOrigin(newLink);
+    setLinks((prev) => [normalized, ...prev]);
     fetchStats();
   };
 
   const handleBulkLinksCreated = (newLinks: ShortLink[]) => {
-    setLinks((prev) => [...newLinks, ...prev]);
+    const normalized = newLinks.map(normalizeLinkWithOrigin);
+    setLinks((prev) => [...normalized, ...prev]);
     fetchStats();
   };
 
@@ -153,7 +206,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans selection:bg-teal-500 selection:text-slate-950 flex flex-col justify-between">
+    <div className="min-h-screen bg-[#002033] text-slate-100 font-sans selection:bg-teal-500 selection:text-slate-950 flex flex-col justify-between">
       <div>
         {/* Navigation */}
         <Navbar
@@ -164,117 +217,31 @@ export default function App() {
           onOpenArch={() => setArchModalOpen(true)}
           onOpenApi={() => setApiModalOpen(true)}
           onOpenPricing={() => setPricingModalOpen(true)}
+          currentUser={currentUser}
+          onOpenGoogleAuth={() => setGoogleAuthModalOpen(true)}
+          onLogout={handleLogout}
         />
 
         {/* Main Content Area */}
         <main>
           {activeTab === 'shortener' && (
             <div>
-              {/* Main Hero URL Shortener */}
+              {/* Main Authentic TinyURL Hero Shortener */}
               <HeroShortener
                 onLinkCreated={handleLinkCreated}
                 onOpenAnalytics={(link) => setAnalyticsLink(link)}
                 onOpenQr={(link) => setQrLink(link)}
+                currentUser={currentUser}
+                onOpenGoogleAuth={() => setGoogleAuthModalOpen(true)}
+                onOpenPricing={() => setPricingModalOpen(true)}
+                recentLinks={links}
               />
 
-              {/* Recent Links Quick Peek */}
-              {links.length > 0 && (
-                <section className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 pb-12">
-                  <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-sm font-bold text-white uppercase tracking-wider">
-                        Recent Active Links
-                      </h2>
-                      <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-mono text-slate-400">
-                        {links.length} total
-                      </span>
-                    </div>
-
-                    <button
-                      onClick={() => setActiveTab('links')}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-teal-400 hover:text-teal-300 transition-colors"
-                      id="view-all-urls-btn"
-                    >
-                      <span>Manage All URLs</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {links.slice(0, 3).map((link) => (
-                      <div
-                        key={link.id}
-                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 hover:border-slate-700 transition-all text-xs"
-                      >
-                        <div className="space-y-0.5 truncate max-w-lg">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-white truncate">
-                              {link.title}
-                            </span>
-                            <span className="rounded bg-teal-500/10 text-teal-400 px-1.5 py-0.2 font-mono text-[10px]">
-                              {link.clicks} clicks
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-3 font-mono text-[11px]">
-                            <a
-                              href={link.shortUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="font-bold text-teal-300 hover:underline"
-                            >
-                              {link.shortUrl}
-                            </a>
-                            <span className="text-slate-500">•</span>
-                            <span className="truncate text-slate-400">
-                              {link.originalUrl}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 self-end sm:self-center">
-                          <button
-                            onClick={() => handleCopyRecent(link.shortUrl, link.id)}
-                            className={`rounded-lg p-2 transition-all ${
-                              copiedRecentId === link.id
-                                ? 'bg-emerald-600 text-white'
-                                : 'border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
-                            }`}
-                            title="Copy link"
-                          >
-                            {copiedRecentId === link.id ? (
-                              <Check className="h-3.5 w-3.5" />
-                            ) : (
-                              <Copy className="h-3.5 w-3.5" />
-                            )}
-                          </button>
-
-                          <button
-                            onClick={() => setQrLink(link)}
-                            className="rounded-lg border border-slate-700 bg-slate-800 p-2 text-slate-300 hover:bg-slate-700"
-                            title="QR Code"
-                          >
-                            <QrCode className="h-3.5 w-3.5" />
-                          </button>
-
-                          <button
-                            onClick={() => setAnalyticsLink(link)}
-                            className="rounded-lg border border-teal-500/30 bg-teal-500/10 p-2 text-teal-300 hover:bg-teal-500/20"
-                            title="Analytics"
-                          >
-                            <BarChart2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {/* TinyURL Features & Comparison */}
+              {/* Authentic TinyURL Plans Include Section */}
               <FeaturesSection
                 onOpenArch={() => setArchModalOpen(true)}
                 onOpenBulk={() => setBulkModalOpen(true)}
+                onOpenPricing={() => setPricingModalOpen(true)}
               />
             </div>
           )}
@@ -288,6 +255,8 @@ export default function App() {
               onDeleteLink={handleDeleteLink}
               onToggleActive={handleToggleActive}
               onEditLink={(link) => setEditingLink(link)}
+              currentUser={currentUser}
+              onOpenGoogleAuth={() => setGoogleAuthModalOpen(true)}
             />
           )}
         </main>
@@ -303,6 +272,14 @@ export default function App() {
       />
 
       {/* MODALS */}
+      <GoogleAuthModal
+        isOpen={googleAuthModalOpen}
+        onClose={() => setGoogleAuthModalOpen(false)}
+        currentUser={currentUser}
+        onLoginSuccess={handleLoginSuccess}
+        onLogout={handleLogout}
+      />
+
       <AnalyticsModal
         link={analyticsLink}
         onClose={() => setAnalyticsLink(null)}
