@@ -22,6 +22,14 @@ spring:
       hibernate:
         format_sql: true
 
+  # Spring Data Redis Cache Configuration
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2000ms
+
   # Spring Security Google OAuth2 Client Configuration
   security:
     oauth2:

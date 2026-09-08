@@ -27,6 +27,7 @@ public class UrlShortenerService {
     private final ShortLinkRepository linkRepository;
     private final ClickLogRepository clickLogRepository;
     private final Base62Service base62Service;
+    private final RedisLinkCacheService redisCacheService;
 
     @Value("${minify.app.domain:http://localhost:8080}")
     private String appDomain;
@@ -34,11 +35,13 @@ public class UrlShortenerService {
     public UrlShortenerService(
         ShortLinkRepository linkRepository,
         ClickLogRepository clickLogRepository,
-        Base62Service base62Service
+        Base62Service base62Service,
+        RedisLinkCacheService redisCacheService
     ) {
         this.linkRepository = linkRepository;
         this.clickLogRepository = clickLogRepository;
         this.base62Service = base62Service;
+        this.redisCacheService = redisCacheService;
     }
 
     @Transactional
@@ -115,6 +118,17 @@ public class UrlShortenerService {
             .build();
 
         ShortLink saved = linkRepository.save(link);
+
+        // Write-Through: Cache in Redis for sub-millisecond redirect lookups
+        redisCacheService.putCachedLink(RedisLinkCacheService.CachedLink.builder()
+            .id(saved.getId())
+            .code(saved.getCode())
+            .originalUrl(saved.getOriginalUrl())
+            .active(saved.isActive())
+            .hasPassword(saved.getPasswordHash() != null)
+            .expiresAtEpochMs(saved.getExpiresAt() != null ? saved.getExpiresAt().toEpochMilli() : null)
+            .build());
+
         return mapToResponse(saved, Collections.emptyList());
     }
 
@@ -245,6 +259,9 @@ public class UrlShortenerService {
 
     @Transactional
     public void deleteLink(String linkId) {
+        linkRepository.findById(linkId).ifPresent(link -> {
+            redisCacheService.evictLink(link.getCode());
+        });
         linkRepository.deleteById(linkId);
     }
 
@@ -255,6 +272,21 @@ public class UrlShortenerService {
         link.setActive(!link.isActive());
         link.setUpdatedAt(Instant.now());
         ShortLink saved = linkRepository.save(link);
+
+        // Update / evict Redis cache
+        if (saved.isActive()) {
+            redisCacheService.putCachedLink(RedisLinkCacheService.CachedLink.builder()
+                .id(saved.getId())
+                .code(saved.getCode())
+                .originalUrl(saved.getOriginalUrl())
+                .active(saved.isActive())
+                .hasPassword(saved.getPasswordHash() != null)
+                .expiresAtEpochMs(saved.getExpiresAt() != null ? saved.getExpiresAt().toEpochMilli() : null)
+                .build());
+        } else {
+            redisCacheService.evictLink(saved.getCode());
+        }
+
         return mapToResponse(saved, clickLogRepository.findByShortLinkIdOrderByTimestampDesc(linkId));
     }
 
